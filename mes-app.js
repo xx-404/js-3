@@ -150,6 +150,7 @@
         { id: 'INV-003', code: 'WIP-330', name: '焊接半成品板', type: '半成品', qty: 540, safetyStock: 300, location: 'WIP-01' },
         { id: 'INV-004', code: 'FG-520', name: '工业网关成品', type: '成品', qty: 180, safetyStock: 150, location: 'FG-02' }
       ],
+      inventoryTransactions: [],
       plans: [
         { id: 'PL-1001', orderId: 'ORD-1001', line: 'SMT-01', planDate: '2026-06-14', shift: '白班', status: '已下发' },
         { id: 'PL-1002', orderId: 'ORD-1002', line: 'ASM-02', planDate: '2026-06-14', shift: '夜班', status: '待排产' }
@@ -212,7 +213,8 @@
         filters: {
           ...base.filters,
           ...(saved.filters || {})
-        }
+        },
+        inventoryTransactions: Array.isArray(saved.inventoryTransactions) ? saved.inventoryTransactions : []
       };
     } catch {
       return base;
@@ -772,23 +774,70 @@
       </tr>
     `).join('');
 
-    return twoColumn(
-      sectionCard('库存列表', '展示原料、半成品与成品库存状态', `<div class="table-wrap"><table><thead><tr><th>物料编码</th><th>物料名称</th><th>类型</th><th>库存</th><th>安全库存</th><th>仓位</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>`),
-      sectionCard(
-        '库存出入库',
-        '入库与领料操作会实时影响库存预警',
+    const transactions = state.inventoryTransactions || [];
+    const hasUndo = transactions.length > 0;
+    const undoAction = hasUndo
+      ? '<button class="small-btn" id="undoInventoryBtn" type="button">撤销最近一次变更</button>'
+      : '';
+
+    const transactionRows = transactions.length
+      ? transactions.slice(0, 10).map((tx) => {
+          const isIn = tx.action === 'in';
+          const qtyDisplay = isIn ? '+' + tx.qty : '-' + tx.qty;
+          const qtyStyle = isIn ? 'color:var(--success)' : 'color:var(--danger)';
+          return `
+            <tr>
+              <td>${e(tx.time)}</td>
+              <td>${e(tx.itemName)}</td>
+              <td>${isIn ? badge('入库') : badge('领料')}</td>
+              <td style="${qtyStyle};font-weight:700">${qtyDisplay}</td>
+              <td>${tx.beforeQty}</td>
+              <td>${tx.afterQty}</td>
+              <td>${e(tx.operator)}</td>
+            </tr>
+          `;
+        }).join('')
+      : '<tr><td colspan="7"><div class="empty">暂无库存变更记录</div></td></tr>';
+
+    const undoNotice = hasUndo
+      ? `<div style="margin-top:12px;padding:10px 14px;background:#fffbeb;border:1px solid #fde68a;border-radius:12px;font-size:13px;color:#92400e">
+           可撤销：${e(transactions[0].itemName)} ${transactions[0].action === 'in' ? '入库' : '领料'} ${transactions[0].qty} 件（${e(transactions[0].time)}）
+         </div>`
+      : '';
+
+    return `
+      ${twoColumn(
+        sectionCard('库存列表', '展示原料、半成品与成品库存状态', `<div class="table-wrap"><table><thead><tr><th>物料编码</th><th>物料名称</th><th>类型</th><th>库存</th><th>安全库存</th><th>仓位</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>`),
+        sectionCard(
+          '库存出入库',
+          '入库与领料操作会实时影响库存预警',
+          `
+            <form id="inventoryForm" class="form-grid">
+              <div class="field"><label>物料</label><select name="itemId">${state.inventory.map((item) => `<option value="${item.id}">${e(item.code)} · ${e(item.name)}</option>`).join('')}</select></div>
+              <div class="field"><label>动作</label><select name="action"><option value="in">入库</option><option value="out">领料</option></select></div>
+              <div class="field"><label>数量</label><input name="qty" type="number" min="1" value="120"></div>
+              <div class="field"><label>操作人</label><input name="operator" type="text" value="仓管员-周洁"></div>
+              <div class="field full"><label>说明</label><textarea name="remark" placeholder="填写入库单号、领料用途或库存备注"></textarea></div>
+              <div class="full button-row"><button class="primary-btn" type="submit">提交库存变更</button></div>
+            </form>
+          `
+        )
+      )}
+      ${sectionCard(
+        '最近库存流水',
+        '记录每次入库和领料操作，支持撤销最近一次变更',
         `
-          <form id="inventoryForm" class="form-grid">
-            <div class="field"><label>物料</label><select name="itemId">${state.inventory.map((item) => `<option value="${item.id}">${e(item.code)} · ${e(item.name)}</option>`).join('')}</select></div>
-            <div class="field"><label>动作</label><select name="action"><option value="in">入库</option><option value="out">领料</option></select></div>
-            <div class="field"><label>数量</label><input name="qty" type="number" min="1" value="120"></div>
-            <div class="field"><label>操作人</label><input name="operator" type="text" value="仓管员-周洁"></div>
-            <div class="field full"><label>说明</label><textarea name="remark" placeholder="填写入库单号、领料用途或库存备注"></textarea></div>
-            <div class="full button-row"><button class="primary-btn" type="submit">提交库存变更</button></div>
-          </form>
-        `
-      )
-    );
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>时间</th><th>物料</th><th>类型</th><th>数量</th><th>变更前</th><th>变更后</th><th>操作人</th></tr></thead>
+              <tbody>${transactionRows}</tbody>
+            </table>
+          </div>
+          ${undoNotice}
+        `,
+        undoAction
+      )}
+    `;
   }
 
   function renderPlanning() {
@@ -1368,6 +1417,8 @@
 
   function bindInventory() {
     const form = document.getElementById('inventoryForm');
+    const undoBtn = document.getElementById('undoInventoryBtn');
+
     form?.addEventListener('submit', (event) => {
       event.preventDefault();
       const formData = new FormData(form);
@@ -1378,13 +1429,57 @@
       }
       const qty = Number(formData.get('qty')) || 0;
       const action = String(formData.get('action') || 'in');
+      if (qty <= 0) {
+        showToast('数量必须大于 0');
+        return;
+      }
       if (action === 'out' && item.qty < qty) {
         showToast('库存不足，无法完成领料');
         return;
       }
+      const beforeQty = item.qty;
       item.qty += action === 'in' ? qty : -qty;
+      const afterQty = item.qty;
+      if (!Array.isArray(state.inventoryTransactions)) {
+        state.inventoryTransactions = [];
+      }
+      state.inventoryTransactions.unshift({
+        id: generateId('TX'),
+        time: nowTime(),
+        itemId: item.id,
+        itemName: item.name,
+        itemCode: item.code,
+        action,
+        qty,
+        beforeQty,
+        afterQty,
+        operator: String(formData.get('operator') || '未填写'),
+        remark: String(formData.get('remark') || '')
+      });
       addTimeline(item.name + (action === 'in' ? ' 入库 ' : ' 领料 ') + qty + ' 件');
       commit('库存已更新');
+    });
+
+    undoBtn?.addEventListener('click', () => {
+      const transactions = state.inventoryTransactions;
+      if (!transactions || !transactions.length) {
+        showToast('没有可撤销的库存变更');
+        return;
+      }
+      const lastTx = transactions[0];
+      const item = state.inventory.find((entry) => entry.id === lastTx.itemId);
+      if (!item) {
+        showToast('关联物料已不存在，无法撤销');
+        return;
+      }
+      if (lastTx.action === 'in' && item.qty < lastTx.qty) {
+        showToast('当前库存不足以撤销该入库操作');
+        return;
+      }
+      item.qty += lastTx.action === 'in' ? -lastTx.qty : lastTx.qty;
+      state.inventoryTransactions = transactions.slice(1);
+      addTimeline('撤销：' + item.name + (lastTx.action === 'in' ? ' 入库 ' : ' 领料 ') + lastTx.qty + ' 件，库存恢复至 ' + item.qty);
+      commit('已撤销：' + item.name + (lastTx.action === 'in' ? ' 入库 ' : ' 领料 ') + lastTx.qty + ' 件');
     });
   }
 
