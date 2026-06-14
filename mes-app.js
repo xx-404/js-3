@@ -965,6 +965,106 @@
     );
   }
 
+  function renderTraceDetail(trace) {
+    const order = getOrderById(trace.orderId);
+    const reports = state.reports.filter((r) => r.orderId === trace.orderId);
+    const quality = state.qualityRecords.filter((q) => q.orderId === trace.orderId);
+    const shipments = order
+      ? state.shipments.filter((s) => s.orderId === order.id)
+      : [];
+
+    const orderSection = order
+      ? `
+        <div class="mini-card">
+          <div class="list-top">
+            <div>
+              <strong>${e(order.orderNo)}</strong>
+              <small>${e(order.productName)}</small>
+            </div>
+            ${badge(order.status)}
+          </div>
+          <div class="row-line"><span>产线 ${e(order.line)} · 优先级 ${e(order.priority)} · 操作员 ${e(order.operator)}</span></div>
+          <div class="row-line"><span>计划 ${order.planQty} · 完成 ${order.completedQty} · 良品 ${order.goodQty} · 不良 ${order.defectQty}</span><strong>${order.progress}%</strong></div>
+          <div class="progress"><div style="width:${order.progress}%"></div></div>
+        </div>
+      `
+      : '<div class="empty">未找到关联工单，追溯记录中的工单可能已被删除</div>';
+
+    const reportsSection = reports.length
+      ? `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>时间</th><th>产出</th><th>良品</th><th>不良</th><th>工时</th><th>操作员</th><th>备注</th></tr></thead>
+            <tbody>
+              ${reports.map((r) => `
+                <tr>
+                  <td>${e(r.time)}</td>
+                  <td>${r.output}</td>
+                  <td>${r.goodQty}</td>
+                  <td>${r.defectQty}</td>
+                  <td>${r.hours}h</td>
+                  <td>${e(r.operator)}</td>
+                  <td>${e(r.remark || '')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+      : '<div class="empty">暂无关联报工记录</div>';
+
+    const qualitySection = quality.length
+      ? `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>检验单号</th><th>类型</th><th>结果</th><th>检验员</th><th>时间</th><th>备注</th></tr></thead>
+            <tbody>
+              ${quality.map((q) => `
+                <tr>
+                  <td>${e(q.id)}</td>
+                  <td>${e(q.type)}</td>
+                  <td>${badge(q.result)}</td>
+                  <td>${e(q.inspector)}</td>
+                  <td>${e(q.time)}</td>
+                  <td>${e(q.remark || '')}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      `
+      : '<div class="empty">暂无关联质检记录</div>';
+
+    const shipmentsSection = shipments.length
+      ? `
+        <div class="stack-list">
+          ${shipments.map((s) => `
+            <div class="mini-card">
+              <div class="list-top">
+                <div>
+                  <strong>${e(s.id)}</strong>
+                  <small>${e(s.customer)} · ${e(s.carrier)}</small>
+                </div>
+                ${badge(s.status)}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      `
+      : '<div class="empty">暂无关联发运记录</div>';
+
+    return `
+      <div style="padding:14px 16px;background:#f0f7ff;border:1px solid #bfdbfe;border-radius:12px;margin-bottom:16px">
+        <strong>${e(trace.serialNo)}</strong>
+        <small style="display:block;margin-top:4px">批次 ${e(trace.batchNo)} · 工序 ${e(trace.process)} · ${e(trace.status)}</small>
+      </div>
+      ${sectionCard('关联工单', order ? order.orderNo : '未关联工单', orderSection)}
+      ${sectionCard('报工记录', '该工单下所有产出记录', reportsSection)}
+      ${sectionCard('质检记录', '该工单下所有检验结果', qualitySection)}
+      ${sectionCard('发运信息', order ? '该工单关联的发运单' : '无关联工单', shipmentsSection)}
+    `;
+  }
+
   function renderTrace() {
     const rows = state.traceRecords.slice(0, 10).map((item) => {
       const order = getOrderById(item.orderId);
@@ -975,26 +1075,52 @@
           <td>${e(item.batchNo)}</td>
           <td>${e(item.process)}</td>
           <td>${badge(item.status)}</td>
+          <td><button class="small-btn" data-trace-detail-id="${item.id}">查看</button></td>
         </tr>
       `;
     }).join('');
 
-    return twoColumn(
-      sectionCard('追溯记录', '维护 SN、批次、工单与工序的关联关系', `<div class="table-wrap"><table><thead><tr><th>SN</th><th>工单</th><th>批次</th><th>工序</th><th>状态</th></tr></thead><tbody>${rows}</tbody></table></div>`),
-      sectionCard(
-        '新增追溯码',
-        '录入产品 SN 与工单、批次信息',
+    return `
+      ${twoColumn(
+        sectionCard(
+          '追溯查询',
+          '按 SN、批次或工单号搜索追溯记录',
+          `
+            <form id="traceSearchForm" class="form-grid" style="grid-template-columns:1fr auto">
+              <div class="field"><label>搜索条件</label><input name="query" type="text" placeholder="输入 SN、批次号或工单号"></div>
+              <div class="field" style="align-self:flex-end"><button class="primary-btn" type="submit">查询</button></div>
+            </form>
+            <div id="traceSearchResults" style="margin-top:16px"></div>
+          `
+        ),
+        sectionCard(
+          '新增追溯码',
+          '录入产品 SN 与工单、批次信息',
+          `
+            <form id="traceForm" class="form-grid">
+              <div class="field"><label>工单</label><select name="orderId">${optionsFromOrders(state.orders[0]?.id)}</select></div>
+              <div class="field"><label>SN</label><input name="serialNo" type="text" placeholder="如 SN-20260613-001"></div>
+              <div class="field"><label>批次</label><input name="batchNo" type="text" value="LOT-20260613-A"></div>
+              <div class="field"><label>工序</label><input name="process" type="text" value="组装"></div>
+              <div class="full button-row"><button class="primary-btn" type="submit">保存追溯</button></div>
+            </form>
+          `
+        )
+      )}
+      ${sectionCard(
+        '追溯记录',
+        '最近 10 条追溯记录，点击"查看"可展开关联信息',
         `
-          <form id="traceForm" class="form-grid">
-            <div class="field"><label>工单</label><select name="orderId">${optionsFromOrders(state.orders[0]?.id)}</select></div>
-            <div class="field"><label>SN</label><input name="serialNo" type="text" placeholder="如 SN-20260613-001"></div>
-            <div class="field"><label>批次</label><input name="batchNo" type="text" value="LOT-20260613-A"></div>
-            <div class="field"><label>工序</label><input name="process" type="text" value="组装"></div>
-            <div class="full button-row"><button class="primary-btn" type="submit">保存追溯</button></div>
-          </form>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>SN</th><th>工单</th><th>批次</th><th>工序</th><th>状态</th><th>操作</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
         `
-      )
-    );
+      )}
+      <div id="traceDetailArea"></div>
+    `;
   }
 
   function renderDocument() {
@@ -1559,7 +1685,80 @@
   }
 
   function bindTrace() {
+    const searchForm = document.getElementById('traceSearchForm');
+    const resultsDiv = document.getElementById('traceSearchResults');
+    const detailArea = document.getElementById('traceDetailArea');
     const form = document.getElementById('traceForm');
+
+    searchForm?.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const formData = new FormData(searchForm);
+      const query = String(formData.get('query') || '').trim().toLowerCase();
+      if (!query) {
+        showToast('请输入搜索条件');
+        return;
+      }
+
+      const matches = state.traceRecords.filter((trace) => {
+        const order = getOrderById(trace.orderId);
+        const orderNo = order ? order.orderNo.toLowerCase() : '';
+        return trace.serialNo.toLowerCase().includes(query)
+          || trace.batchNo.toLowerCase().includes(query)
+          || orderNo.includes(query);
+      });
+
+      if (!matches.length) {
+        resultsDiv.innerHTML = '<div class="empty">未找到匹配的追溯记录，请确认 SN、批次号或工单号</div>';
+        if (detailArea) detailArea.innerHTML = '';
+        return;
+      }
+
+      const resultRows = matches.map((trace) => {
+        const order = getOrderById(trace.orderId);
+        return `
+          <tr>
+            <td>${e(trace.serialNo)}</td>
+            <td>${e(order ? order.orderNo : trace.orderId)}</td>
+            <td>${e(trace.batchNo)}</td>
+            <td>${e(trace.process)}</td>
+            <td>${badge(trace.status)}</td>
+            <td><button class="small-btn" data-trace-result-id="${trace.id}">查看详情</button></td>
+          </tr>
+        `;
+      }).join('');
+
+      resultsDiv.innerHTML = `
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>SN</th><th>工单</th><th>批次</th><th>工序</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>${resultRows}</tbody>
+          </table>
+        </div>
+      `;
+    });
+
+    function showTraceDetail(traceId) {
+      const trace = state.traceRecords.find((r) => r.id === traceId);
+      if (!trace) {
+        showToast('追溯记录不存在');
+        return;
+      }
+      if (detailArea) {
+        detailArea.innerHTML = renderTraceDetail(trace);
+      }
+    }
+
+    resultsDiv?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-trace-result-id]');
+      if (button) showTraceDetail(button.dataset.traceResultId);
+    });
+
+    const pageContent = document.getElementById('pageContent');
+    pageContent?.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-trace-detail-id]');
+      if (button) showTraceDetail(button.dataset.traceDetailId);
+    });
+
     form?.addEventListener('submit', (event) => {
       event.preventDefault();
       const formData = new FormData(form);
