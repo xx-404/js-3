@@ -1,0 +1,14 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm -v)",
+      "Bash(rm -rf /tmp/mes-jsdom-verify)",
+      "Bash(mkdir -p /tmp/mes-jsdom-verify)",
+      "Read(//tmp/**)",
+      "Bash(npm init:*)",
+      "Bash(npm i:*)",
+      "Read(//c/Users/吕军/AppData/Local/Temp/mes-jsdom-verify/**)",
+      "Read(//c/Users/吕军/AppData/Local/Temp/mes-jsdom-verify/node_modules/jsdom/**)"
+    ]
+  }
+}
